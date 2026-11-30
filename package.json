@@ -1,0 +1,19 @@
+{
+  "name": "prompt-explainer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Paste a long image or video prompt and get it back in short, easy sections.",
+  "main": "server.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/parking-bird/prompt-explainer.git"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/server.test.js"
+  },
+  "license": "MIT-0",
+  "engines": {
+    "node": ">=18"
+  }
+}

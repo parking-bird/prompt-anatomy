@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prompt Explainer</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧩</text></svg>">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <h1>Prompt Explainer</h1>
+      <p class="sub">Paste a long image or video prompt. Get it back in short, easy sections.</p>
+    </header>
+
+    <div id="setup-warning" class="notice warn" hidden>
+      <strong>⚠️ No OpenAI key yet.</strong>
+      Copy <code>.env.example</code> to <code>.env</code>, paste your key after <code>OPENAI_API_KEY=</code>, then restart the server.
+    </div>
+
+    <section class="panel input-panel">
+      <label for="prompt" class="input-label">Your prompt</label>
+      <textarea id="prompt" rows="7" maxlength="20000" spellcheck="false"
+        placeholder="Paste your long prompt here…"></textarea>
+      <div class="input-bar">
+        <span id="char-count" class="muted">0 / 20,000</span>
+        <div class="actions">
+          <button type="button" id="example-btn" class="btn ghost">Try an example</button>
+          <button type="button" id="clear-btn" class="btn ghost">Clear</button>
+          <button type="button" id="go-btn" class="btn primary">Break it down</button>
+        </div>
+      </div>
+      <p class="muted tip">💡 Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run.</p>
+    </section>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+
+    <section id="results" hidden aria-label="Breakdown">
+      <div class="panel summary-panel">
+        <div class="summary-top">
+          <span id="type-badge" class="badge"></span>
+          <button type="button" id="copy-all-btn" class="btn ghost small">Copy all</button>
+        </div>
+        <p id="summary" class="summary"></p>
+      </div>
+
+      <div id="cards" class="grid"></div>
+
+      <p id="empty-note" class="muted empty-note" hidden></p>
+
+      <details class="panel original">
+        <summary>Show original prompt</summary>
+        <p id="original-text" class="original-text"></p>
+      </details>
+    </section>
+
+    <footer id="footer" class="foot muted"></footer>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
