@@ -96,10 +96,16 @@ const BREAKDOWN_SCHEMA = {
 // Helpers
 // ---------------------------------------------------------------------------
 
+// An error we expect and can explain. The web page gets:
+//   error  – a plain sentence for the user
+//   code   – a short id the page uses to pick a title and a tip (e.g. "rate_limit")
+//   detail – optional technical text (e.g. OpenAI's own message), shown only if the user asks
 class AppError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code = 'error', detail = '') {
     super(message);
     this.status = status;
+    this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -143,7 +149,7 @@ function readBody(req, limit) {
       if (size <= limit) chunks.push(chunk);
     });
     req.on('end', () => {
-      if (size > limit) reject(new AppError(413, 'That request is too large.'));
+      if (size > limit) reject(new AppError(413, 'That request is too large.', 'too_long'));
       else resolve(Buffer.concat(chunks).toString('utf8'));
     });
     req.on('error', reject);
@@ -221,24 +227,27 @@ async function postChat(body, cfg) {
       errorMessage: data?.error?.message || text.slice(0, 300),
     };
   } catch (err) {
-    if (err?.name === 'TimeoutError') throw new AppError(504, 'OpenAI took too long to answer. Please try again.');
-    throw new AppError(502, `Could not reach OpenAI: ${err?.message || err}`);
+    if (err?.name === 'TimeoutError') {
+      throw new AppError(504, 'OpenAI took too long to answer.', 'timeout', `No reply after ${cfg.timeoutMs / 1000}s.`);
+    }
+    throw new AppError(502, 'Could not reach OpenAI.', 'openai_unreachable', String(err?.cause?.code || err?.message || err));
   }
 }
 
 function friendlyUpstreamError(result, cfg) {
-  const detail = result.errorMessage ? ` (OpenAI said: ${result.errorMessage})` : '';
+  const detail = `OpenAI replied with HTTP ${result.status}${result.errorMessage ? `: ${result.errorMessage}` : ''}`;
   switch (result.status) {
     case 401:
-      return new AppError(502, `OpenAI rejected the API key. Check OPENAI_API_KEY in your .env file.${detail}`);
+      return new AppError(502, 'OpenAI rejected the API key. Check OPENAI_API_KEY in your .env file.', 'bad_key', detail);
     case 403:
-      return new AppError(502, `Your OpenAI account cannot use model "${cfg.model}".${detail}`);
+      return new AppError(502, `Your OpenAI account cannot use model "${cfg.model}".`, 'no_access', detail);
     case 404:
-      return new AppError(502, `OpenAI could not find model "${cfg.model}". Check OPENAI_MODEL in your .env file.${detail}`);
+      return new AppError(502, `OpenAI could not find model "${cfg.model}". Check OPENAI_MODEL in your .env file.`, 'model_not_found', detail);
     case 429:
-      return new AppError(502, `OpenAI says you hit a rate limit or ran out of credits. Wait a moment or check billing.${detail}`);
+      return new AppError(502, 'OpenAI says you hit a rate limit or ran out of credits.', 'rate_limit', detail);
     default:
-      return new AppError(502, `OpenAI returned an error (${result.status}).${detail}`);
+      if (result.status >= 500) return new AppError(502, 'OpenAI is having trouble right now.', 'openai_down', detail);
+      return new AppError(502, 'OpenAI could not process this request.', 'openai_error', detail);
   }
 }
 
@@ -282,7 +291,7 @@ async function breakDownPrompt(prompt, cfg) {
 
   const choice = result.data?.choices?.[0];
   const message = choice?.message;
-  if (message?.refusal) throw new AppError(502, `The model declined to break this down: ${message.refusal}`);
+  if (message?.refusal) throw new AppError(502, 'The model declined to break this prompt down.', 'refused', message.refusal);
 
   const content = typeof message?.content === 'string' ? message.content.trim() : '';
   let parsed;
@@ -290,9 +299,9 @@ async function breakDownPrompt(prompt, cfg) {
     parsed = JSON.parse(content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
   } catch {
     if (choice?.finish_reason === 'length') {
-      throw new AppError(502, 'The answer was cut off because it got too long. Try a shorter prompt.');
+      throw new AppError(502, 'The answer was cut off because it got too long.', 'cut_off', 'finish_reason: length');
     }
-    throw new AppError(502, 'The model sent back something that was not valid JSON. Please try again.');
+    throw new AppError(502, 'The model sent back an answer the app could not read.', 'bad_output', content.slice(0, 200));
   }
   return { ...normalizeBreakdown(parsed), usage: readUsage(result.data) };
 }
@@ -307,15 +316,19 @@ async function handleBreakdown(req, res, cfg) {
   try {
     body = JSON.parse(raw);
   } catch {
-    throw new AppError(400, 'The request was not valid JSON.');
+    throw new AppError(400, 'The request was not valid JSON.', 'bad_request');
   }
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
-  if (!prompt) throw new AppError(400, 'Paste a prompt first.');
+  if (!prompt) throw new AppError(400, 'Paste a prompt first.', 'empty_prompt');
   if (prompt.length > MAX_PROMPT_CHARS) {
-    throw new AppError(400, `That prompt is too long (${prompt.length.toLocaleString()} characters). The limit is ${MAX_PROMPT_CHARS.toLocaleString()}.`);
+    throw new AppError(
+      400,
+      `That prompt is too long (${prompt.length.toLocaleString()} characters). The limit is ${MAX_PROMPT_CHARS.toLocaleString()}.`,
+      'too_long',
+    );
   }
   if (!cfg.apiKey) {
-    throw new AppError(500, 'No OpenAI API key found. Copy .env.example to .env, add your key, then restart the server.');
+    throw new AppError(500, 'No OpenAI API key found. Copy .env.example to .env, add your key, then restart the server.', 'no_key');
   }
 
   const started = Date.now();
@@ -362,8 +375,12 @@ function createServer(options = {}) {
     } catch (err) {
       const known = err instanceof AppError;
       if (!known) console.error(err);
+      else if (!cfg.quiet) console.log(`  [breakdown] FAILED (${err.code}) ${err.message}${err.detail ? ` | ${err.detail}` : ''}`);
       if (!res.headersSent) {
-        sendJson(res, known ? err.status : 500, { error: known ? err.message : 'Something went wrong on the server.' });
+        const body = known
+          ? { error: err.message, code: err.code, ...(err.detail ? { detail: err.detail } : {}) }
+          : { error: 'Something went wrong on the server.', code: 'server_error' };
+        sendJson(res, known ? err.status : 500, body);
       }
     }
   });

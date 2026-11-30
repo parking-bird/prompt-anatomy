@@ -61,7 +61,7 @@ describe('Prompt Explainer server', () => {
       for await (const chunk of req) raw += chunk;
       const call = { url: req.url, headers: req.headers, body: JSON.parse(raw) };
       calls.push(call);
-      const { status = 200, json } = mockHandler(call, calls.length);
+      const { status = 200, json } = await mockHandler(call, calls.length);
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(json));
     });
@@ -125,7 +125,9 @@ describe('Prompt Explainer server', () => {
   it('rejects an empty prompt', async () => {
     const res = await postPrompt(appUrl, { prompt: '   ' });
     assert.equal(res.status, 400);
-    assert.match((await res.json()).error, /Paste a prompt/);
+    const body = await res.json();
+    assert.match(body.error, /Paste a prompt/);
+    assert.equal(body.code, 'empty_prompt');
     assert.equal(calls.length, 0);
   });
 
@@ -138,7 +140,9 @@ describe('Prompt Explainer server', () => {
   it('rejects a prompt over the length limit', async () => {
     const res = await postPrompt(appUrl, { prompt: 'a'.repeat(20001) });
     assert.equal(res.status, 400);
-    assert.match((await res.json()).error, /too long/);
+    const body = await res.json();
+    assert.match(body.error, /too long/);
+    assert.equal(body.code, 'too_long');
     assert.equal(calls.length, 0);
   });
 
@@ -150,7 +154,9 @@ describe('Prompt Explainer server', () => {
   it('explains what to do when the API key is missing', async () => {
     const res = await postPrompt(noKeyUrl, { prompt: 'a cat on a roof' });
     assert.equal(res.status, 500);
-    assert.match((await res.json()).error, /\.env/);
+    const body = await res.json();
+    assert.match(body.error, /\.env/);
+    assert.equal(body.code, 'no_key');
     assert.equal(calls.length, 0);
   });
 
@@ -218,32 +224,68 @@ describe('Prompt Explainer server', () => {
 
   // ---------- Error handling ----------
 
-  it('gives a clear message when OpenAI rejects the key', async () => {
+  it('gives a clear message when OpenAI rejects the key, with OpenAI\'s text kept separate', async () => {
     mockHandler = () => ({ status: 401, json: { error: { message: 'Incorrect API key provided.' } } });
     const res = await postPrompt(appUrl, { prompt: 'a cat on a roof' });
     assert.equal(res.status, 502);
-    assert.match((await res.json()).error, /rejected the API key/);
+    const body = await res.json();
+    assert.match(body.error, /rejected the API key/);
+    assert.doesNotMatch(body.error, /Incorrect API key provided/); // friendly sentence stays clean
+    assert.equal(body.code, 'bad_key');
+    assert.match(body.detail, /HTTP 401: Incorrect API key provided\./);
   });
 
   it('gives a clear message when the model name is wrong', async () => {
     mockHandler = () => ({ status: 404, json: { error: { message: 'The model `test-model` does not exist.' } } });
     const res = await postPrompt(appUrl, { prompt: 'a cat on a roof' });
     assert.equal(res.status, 502);
-    assert.match((await res.json()).error, /OPENAI_MODEL/);
+    const body = await res.json();
+    assert.match(body.error, /OPENAI_MODEL/);
+    assert.equal(body.code, 'model_not_found');
+  });
+
+  it('labels rate limits and OpenAI outages', async () => {
+    mockHandler = () => ({ status: 429, json: { error: { message: 'Rate limit reached.' } } });
+    assert.equal((await (await postPrompt(appUrl, { prompt: 'a cat' })).json()).code, 'rate_limit');
+
+    mockHandler = () => ({ status: 503, json: { error: { message: 'The server is overloaded.' } } });
+    const body = await (await postPrompt(appUrl, { prompt: 'a cat' })).json();
+    assert.equal(body.code, 'openai_down');
+    assert.match(body.detail, /HTTP 503/);
   });
 
   it('handles a reply that is not valid JSON', async () => {
     mockHandler = () => ({ json: chatReply('Sure! Here are the sections: ...') });
     const res = await postPrompt(appUrl, { prompt: 'a cat on a roof' });
     assert.equal(res.status, 502);
-    assert.match((await res.json()).error, /not valid JSON/);
+    const body = await res.json();
+    assert.match(body.error, /could not read/);
+    assert.equal(body.code, 'bad_output');
   });
 
   it('handles a refusal from the model', async () => {
     mockHandler = () => ({ json: chatReply(null, { refusal: 'I cannot help with that.' }) });
     const res = await postPrompt(appUrl, { prompt: 'a cat on a roof' });
     assert.equal(res.status, 502);
-    assert.match((await res.json()).error, /declined/);
+    const body = await res.json();
+    assert.match(body.error, /declined/);
+    assert.equal(body.code, 'refused');
+    assert.equal(body.detail, 'I cannot help with that.');
+  });
+
+  it('times out when OpenAI is too slow', async () => {
+    const slowServer = createServer({
+      apiKey: 'test-key', model: 'test-model', baseUrl: `${mockUrl}/v1`, timeoutMs: 200, quiet: true,
+    });
+    const slowUrl = await listen(slowServer);
+    mockHandler = () => new Promise((resolve) => setTimeout(() => resolve({ json: chatReply('{}') }), 600));
+    try {
+      const res = await postPrompt(slowUrl, { prompt: 'a cat on a roof' });
+      assert.equal(res.status, 504);
+      assert.equal((await res.json()).code, 'timeout');
+    } finally {
+      slowServer.close();
+    }
   });
 
   it('handles OpenAI being unreachable', async () => {
@@ -252,7 +294,9 @@ describe('Prompt Explainer server', () => {
     try {
       const res = await postPrompt(deadUrl, { prompt: 'a cat on a roof' });
       assert.equal(res.status, 502);
-      assert.match((await res.json()).error, /Could not reach OpenAI/);
+      const body = await res.json();
+      assert.match(body.error, /Could not reach OpenAI/);
+      assert.equal(body.code, 'openai_unreachable');
     } finally {
       deadServer.close();
     }

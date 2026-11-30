@@ -47,6 +47,35 @@
     treemap: $('treemap'),
     treemapLegend: $('treemap-legend'),
     viewButtons: [...document.querySelectorAll('.view-toggle .seg')],
+    runState: $('run-state'),
+  };
+
+  // Friendly title + "what to do" tip for each kind of failure. The server sends the "code".
+  const ERROR_INFO = {
+    app_unreachable: {
+      icon: '🔌',
+      title: "Can't reach the app",
+      tip: 'Make sure the terminal running "npm start" is still open, then click Try again.',
+    },
+    no_key: { icon: '🔑', title: 'Setup needed', tip: 'Copy .env.example to .env, add your OpenAI key, then restart the app.', retry: false },
+    bad_key: {
+      icon: '🔑',
+      title: "OpenAI didn't accept your key",
+      tip: 'Check OPENAI_API_KEY in your .env file for typos or extra spaces, then restart the app.',
+      retry: false,
+    },
+    no_access: { icon: '🧭', title: 'Model not available', tip: 'Set OPENAI_MODEL in .env to a model your account can use, then restart the app.', retry: false },
+    model_not_found: { icon: '🧭', title: 'Model not found', tip: 'Set OPENAI_MODEL in .env to a model your account can use, then restart the app.', retry: false },
+    rate_limit: { icon: '⏳', title: 'OpenAI asked you to slow down', tip: 'Wait a minute, then try again. If it keeps happening, check your OpenAI credit balance.' },
+    timeout: { icon: '⏱️', title: 'OpenAI took too long', tip: 'Try again. Long prompts can take a while.' },
+    openai_unreachable: { icon: '🌐', title: "Can't reach OpenAI", tip: 'Check your internet connection, then try again.' },
+    openai_down: { icon: '🌩️', title: 'OpenAI is having trouble', tip: "This is on OpenAI's side. Try again in a few minutes." },
+    openai_error: { icon: '⚠️', title: "OpenAI couldn't process this", tip: 'Try again. If it keeps happening, open Technical details below.' },
+    refused: { icon: '🙅', title: 'The AI declined this prompt', tip: 'Try rewording the prompt, then run it again.' },
+    cut_off: { icon: '✂️', title: 'The answer got cut off', tip: 'Try a shorter prompt, or split it into two parts.' },
+    bad_output: { icon: '🧩', title: 'The answer came back garbled', tip: 'This happens now and then. Click Try again.' },
+    too_long: { icon: '📏', title: 'That prompt is too long', tip: 'Shorten it to under 20,000 characters, then run it again.', retry: false },
+    default: { icon: '⚠️', title: 'Something went wrong', tip: 'Try again. If it keeps happening, open Technical details below.' },
   };
 
   const VIEW_KEY = 'prompt-explainer:view';
@@ -54,6 +83,7 @@
 
   let lastResult = null;
   let busy = false;
+  let controller = null; // lets "Cancel" / "Clear" stop a run that is still waiting
   let view = loadView();
 
   function loadView() {
@@ -254,6 +284,77 @@
     els.results.hidden = false;
   }
 
+  // ---------- Loading and error panel ----------
+
+  function hideRunState() {
+    els.runState.hidden = true;
+    els.runState.className = 'panel run-state';
+    els.runState.replaceChildren();
+  }
+
+  function showLoading() {
+    const row = el('div', 'run-loading');
+    const text = el('div');
+    const line = el('p', 'run-title', 'Breaking it down…');
+    line.id = 'run-elapsed';
+    text.append(line, el('p', 'muted run-sub', 'This usually takes 5–30 seconds.'));
+    const cancel = el('button', 'btn ghost small', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => controller?.abort());
+    row.append(el('span', 'spinner'), text, cancel);
+    els.runState.className = 'panel run-state loading';
+    els.runState.replaceChildren(row);
+    els.runState.hidden = false;
+  }
+
+  function updateLoading(started) {
+    const line = document.getElementById('run-elapsed');
+    if (line) line.textContent = `Breaking it down… ${Math.round((Date.now() - started) / 1000)}s`;
+  }
+
+  // Turns whatever went wrong into { code, message, detail } for the error panel.
+  async function describeFailure(err, response) {
+    if (!response) {
+      return { code: 'app_unreachable', message: "The Prompt Explainer server isn't answering.", detail: String(err?.message || err) };
+    }
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      /* not JSON */
+    }
+    return {
+      code: data?.code || 'default',
+      message: data?.error || `The server returned an error (${response.status}).`,
+      detail: [`HTTP ${response.status}`, data?.code, data?.detail].filter(Boolean).join(' · '),
+    };
+  }
+
+  function showError(failure) {
+    const info = ERROR_INFO[failure.code] || ERROR_INFO.default;
+    const head = el('div', 'run-error-head');
+    head.append(el('span', 'run-icon', info.icon), el('h2', 'run-title', info.title));
+
+    const actions = el('div', 'run-actions');
+    if (info.retry !== false) {
+      const retry = el('button', 'btn primary small', 'Try again');
+      retry.type = 'button';
+      retry.addEventListener('click', run);
+      actions.append(retry);
+    }
+    const edit = el('button', 'btn ghost small', 'Edit prompt');
+    edit.type = 'button';
+    edit.addEventListener('click', () => els.prompt.focus());
+    actions.append(edit);
+
+    const details = el('details', 'run-details');
+    details.append(el('summary', null, 'Technical details'), el('code', null, failure.detail || failure.code));
+
+    els.runState.className = 'panel run-state error';
+    els.runState.replaceChildren(head, el('p', 'run-message', failure.message), el('p', 'run-tip', `💡 ${info.tip}`), actions, details);
+    els.runState.hidden = false;
+  }
+
   // ---------- Main action ----------
 
   async function run() {
@@ -265,40 +366,48 @@
       return;
     }
 
+    // Clear the previous result right away, so it is never mistaken for this run's answer.
+    setStatus('', '');
+    lastResult = null;
+    els.results.hidden = true;
+
     busy = true;
+    controller = new AbortController();
     els.go.disabled = true;
     els.go.textContent = 'Working…';
     const started = Date.now();
-    setStatus('loading', 'Breaking it down…');
-    const timer = setInterval(() => {
-      setStatus('loading', `Breaking it down… ${Math.round((Date.now() - started) / 1000)}s`);
-    }, 1000);
+    showLoading();
+    const timer = setInterval(() => updateLoading(started), 1000);
 
+    let response = null;
     try {
-      const response = await fetch('/api/breakdown', {
+      response = await fetch('/api/breakdown', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt }),
+        signal: controller.signal,
       });
-      let data = null;
-      try {
-        data = await response.json();
-      } catch {
-        /* not JSON */
+      if (!response.ok) {
+        showError(await describeFailure(null, response));
+        return;
       }
-      if (!response.ok) throw new Error(data?.error || `The server returned an error (${response.status}).`);
-
+      const data = await response.json();
       lastResult = { ...data, prompt };
+      hideRunState();
       render(lastResult);
-      setStatus('', '');
       els.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
-      const message = err instanceof TypeError
-        ? 'Cannot reach the local server. Is it still running in your terminal?'
-        : err.message;
-      setStatus('error', message);
+      if (err?.name === 'AbortError') {
+        hideRunState();
+        setStatus('', 'Cancelled. Click "Break it down" to run it again.');
+      } else if (!response) {
+        showError(await describeFailure(err, null)); // never reached the server
+      } else {
+        showError({ code: 'default', message: 'The app sent back an answer the page could not read.', detail: String(err?.message || err) });
+      }
     } finally {
       clearInterval(timer);
+      controller = null;
       busy = false;
       els.go.disabled = false;
       els.go.textContent = 'Break it down';
@@ -321,9 +430,11 @@
     els.prompt.focus();
   });
   els.clear.addEventListener('click', () => {
+    controller?.abort(); // stop a run that is still waiting
     els.prompt.value = '';
     updateCount();
     setStatus('', '');
+    hideRunState();
     els.results.hidden = true;
     lastResult = null;
     els.prompt.focus();
