@@ -4,6 +4,17 @@ Long AI image and video prompts are hard to read. Paste one in, and Prompt Expla
 
 ![Prompt Explainer showing a video prompt split into six colored sections](docs/screenshot.png)
 
+### Two views
+
+Switch between them with the **☰ Flat / ▦ Treemap** toggle above the results. Switching is instant and free: it redraws the result you already have, with no new OpenAI call. The app remembers your choice.
+
+| ☰ Flat | ▦ Treemap |
+|---|---|
+| One card per section, details listed as rows | Nested boxes. Bigger box = more details in that section. Each detail is a tile. |
+| Best for reading top to bottom | Best for seeing at a glance where the prompt spends its words |
+
+![Treemap view: sections as nested boxes sized by how many details they hold](docs/screenshot-treemap.png)
+
 ```
 Your long prompt → small server on your computer → OpenAI → sections on the page
 ```

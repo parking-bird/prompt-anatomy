@@ -40,12 +40,23 @@
       <div class="panel summary-panel">
         <div class="summary-top">
           <span id="type-badge" class="badge"></span>
-          <button type="button" id="copy-all-btn" class="btn ghost small">Copy all</button>
+          <div class="summary-actions">
+            <div class="view-toggle" role="group" aria-label="Choose a view">
+              <button type="button" class="seg" data-view="flat" aria-pressed="true">☰ Flat</button>
+              <button type="button" class="seg" data-view="treemap" aria-pressed="false">▦ Treemap</button>
+            </div>
+            <button type="button" id="copy-all-btn" class="btn ghost small">Copy all</button>
+          </div>
         </div>
         <p id="summary" class="summary"></p>
       </div>
 
       <div id="cards" class="grid"></div>
+
+      <div id="treemap-view" hidden>
+        <div id="treemap-legend" class="tm-legend"></div>
+        <div id="treemap" class="treemap"></div>
+      </div>
 
       <p id="empty-note" class="muted empty-note" hidden></p>
 
