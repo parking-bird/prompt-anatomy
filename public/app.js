@@ -78,7 +78,7 @@
     default: { icon: '⚠️', title: 'Something went wrong', tip: 'Try again. If it keeps happening, open Technical details below.' },
   };
 
-  const VIEW_KEY = 'prompt-explainer:view';
+  const VIEW_KEY = 'prompt-anatomy:view';
   const VIEWS = ['flat', 'treemap'];
 
   let lastResult = null;
@@ -315,7 +315,7 @@
   // Turns whatever went wrong into { code, message, detail } for the error panel.
   async function describeFailure(err, response) {
     if (!response) {
-      return { code: 'app_unreachable', message: "The Prompt Explainer server isn't answering.", detail: String(err?.message || err) };
+      return { code: 'app_unreachable', message: "The Prompt Anatomy server isn't answering.", detail: String(err?.message || err) };
     }
     let data = null;
     try {

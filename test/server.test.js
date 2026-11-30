@@ -41,7 +41,7 @@ function rawGet(baseUrl, rawPath) {
   });
 }
 
-describe('Prompt Explainer server', () => {
+describe('Prompt Anatomy server', () => {
   const calls = [];
   let mockHandler;
   let mockServer, appServer, noKeyServer;
@@ -93,7 +93,7 @@ describe('Prompt Explainer server', () => {
     const page = await fetch(`${appUrl}/`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-type'), /text\/html/);
-    assert.match(await page.text(), /Prompt Explainer/);
+    assert.match(await page.text(), /Prompt Anatomy/);
 
     const js = await fetch(`${appUrl}/app.js`);
     assert.equal(js.status, 200);

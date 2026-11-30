@@ -1,8 +1,8 @@
-# Prompt Explainer
+# Prompt Anatomy
 
-Long AI image and video prompts are hard to read. Paste one in, and Prompt Explainer splits it into short, easy-to-scan sections.
+Long AI image and video prompts are hard to read. Paste one in, and Prompt Anatomy splits it into short, easy-to-scan sections.
 
-![Prompt Explainer showing a video prompt split into six colored sections](docs/screenshot.png)
+![Prompt Anatomy showing a video prompt split into six colored sections](docs/screenshot.png)
 
 ### Two views
 
@@ -46,8 +46,8 @@ The AI only rearranges your prompt. It is told not to add or change details.
 **1. Download the code**
 
 ```
-git clone https://github.com/parking-bird/prompt-explainer.git
-cd prompt-explainer
+git clone https://github.com/parking-bird/prompt-anatomy.git
+cd prompt-anatomy
 ```
 
 **2. Create your settings file**
@@ -131,7 +131,7 @@ npm test
 **Rename a section or change its icon:** edit `SECTIONS` in `public/app.js`.
 
 ```
-prompt-explainer/
+prompt-anatomy/
 ├── server.js            ← web server, the OpenAI call, and the instructions sent to the AI
 ├── public/
 │   ├── index.html       ← the page

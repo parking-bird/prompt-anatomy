@@ -1,6 +1,6 @@
 'use strict';
 
-// Prompt Explainer — a tiny local web server.
+// Prompt Anatomy — a tiny local web server.
 // - Serves the web page in /public
 // - POST /api/breakdown sends your prompt to OpenAI and returns it split into sections
 // No npm packages needed: it uses only what ships with Node.js 18+.
@@ -400,7 +400,7 @@ if (require.main === module) {
   });
 
   server.listen(port, host, () => {
-    console.log(`\n  Prompt Explainer is running → http://127.0.0.1:${port}\n`);
+    console.log(`\n  Prompt Anatomy is running → http://127.0.0.1:${port}\n`);
     console.log(`  Model: ${server.config.model} | thinking: ${server.config.reasoningEffort || 'model default'}`);
     if (!server.config.apiKey) {
       console.warn('  ⚠ OPENAI_API_KEY is not set. Copy .env.example to .env, add your key, then restart.');
